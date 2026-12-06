@@ -15,7 +15,9 @@ interface Env {
 }
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const MODEL = "llama-3.3-70b-versatile";
+// llama-3.3-70b-versatile was retired by Groq (404 model_not_found). gpt-oss-120b is the
+// largest active general-purpose chat model and supports response_format json_object.
+const MODEL = "openai/gpt-oss-120b";
 const MAX_NOTE_CHARS = 1000;
 
 const RECIPIENTS = {
@@ -148,6 +150,22 @@ function buildUserMessage(note: string, recipient: RecipientKey, language: Langu
   ].join("\n");
 }
 
+/** Extract Groq's `error.message` (OpenAI-style error body) for debugging; never throws. */
+async function readGroqError(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    try {
+      const data = JSON.parse(text) as { error?: { message?: unknown } };
+      if (typeof data.error?.message === "string") return data.error.message.slice(0, 500);
+    } catch {
+      // Not JSON: fall back to the raw text below.
+    }
+    return text.trim().slice(0, 300);
+  } catch {
+    return "";
+  }
+}
+
 async function handlePost(request: Request, env: Env): Promise<Response> {
   if (!env.GROQ_API_KEY) {
     return json({ error: "Server is not configured (missing GROQ_API_KEY)." }, 500);
@@ -188,7 +206,9 @@ async function handlePost(request: Request, env: Env): Promise<Response> {
       body: JSON.stringify({
         model: MODEL,
         temperature: 0.3,
-        max_tokens: 1024,
+        // Reasoning model: keep reasoning short and leave headroom so the JSON is never truncated.
+        reasoning_effort: "low",
+        max_completion_tokens: 2048,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
@@ -200,20 +220,28 @@ async function handlePost(request: Request, env: Env): Promise<Response> {
     return json({ error: "Could not reach the AI service. Please try again." }, 502);
   }
 
-  if (groqRes.status === 429) {
-    const retryAfter = groqRes.headers.get("retry-after");
+  if (!groqRes.ok) {
+    const groqMessage = await readGroqError(groqRes);
+    if (groqRes.status === 429) {
+      const retryAfter = groqRes.headers.get("retry-after");
+      return json(
+        {
+          error: retryAfter
+            ? `Too many requests right now. Please wait about ${retryAfter} seconds and try again.`
+            : "Too many requests right now. Please wait a moment and try again.",
+          ...(groqMessage && { details: groqMessage }),
+        },
+        429,
+        retryAfter ? { "Retry-After": retryAfter } : {},
+      );
+    }
     return json(
       {
-        error: retryAfter
-          ? `Too many requests right now. Please wait about ${retryAfter} seconds and try again.`
-          : "Too many requests right now. Please wait a moment and try again.",
+        error: `The AI service returned an error (HTTP ${groqRes.status})${groqMessage ? `: ${groqMessage}` : ". Please try again."}`,
+        upstreamStatus: groqRes.status,
       },
-      429,
-      retryAfter ? { "Retry-After": retryAfter } : {},
+      502,
     );
-  }
-  if (!groqRes.ok) {
-    return json({ error: `The AI service returned an error (HTTP ${groqRes.status}). Please try again.` }, 502);
   }
 
   let parsed: { subject?: unknown; body?: unknown };

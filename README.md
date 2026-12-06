@@ -5,7 +5,7 @@
 Turn a casual note (Polish or English) into a formal, etiquette-correct email to Kozminski University faculty or the Dean's Office (Dziekanat).
 
 - **Frontend:** Vite + React + TypeScript + Tailwind CSS (mobile-first)
-- **Backend:** Cloudflare Pages Function `functions/api/generate.ts` → Groq `llama-3.3-70b-versatile`
+- **Backend:** Cloudflare Pages Function `functions/api/generate.ts` → Groq `openai/gpt-oss-120b`
 - **Docs for grading:** see [`DOCS_SUMMARY.md`](./DOCS_SUMMARY.md) (system prompt, few-shot examples, architecture, jailbreak test cases)
 
 ## Development
