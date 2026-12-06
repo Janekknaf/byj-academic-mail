@@ -1,0 +1,6 @@
+name = "byj-academic-mail"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-11-01"
+
+# GROQ_API_KEY is a secret: set it in the Cloudflare dashboard
+# (Pages > Settings > Variables and Secrets) or locally in .dev.vars (git-ignored).
